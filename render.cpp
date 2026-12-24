@@ -175,6 +175,7 @@ static void buildCloud() {
 }
 
 static const float SIG = 34.f;
+static const V MOON = norm({-0.60f, 0.60f, -0.32f});
 
 static inline float softness(V p) {
   float n = tableAt(value, p * (1.f / 14.f));
@@ -334,8 +335,8 @@ static Sky marchSky(V ro, V rd, Rng& r, bool fine) {
     } else {
       inside++;
       V src = phiColor(p);
-      float up = density(p + V{-0.05f, 0.16f, -0.05f}, false);
-      V amb = V{0.62f, 0.76f, 1.0f} * (unit * 0.0050f * (0.22f + 0.70f * (1 - up)) * smooth(-7.5f, 1.5f, p.y));
+      float mt = (density(p + MOON * 0.05f, fine) * 0.05f + density(p + MOON * 0.16f, false) * 0.13f + density(p + MOON * 0.45f, false) * 0.32f) * SIG;
+      V amb = V{0.60f, 0.76f, 1.0f} * (unit * (0.0125f * (0.72f * std::exp(-0.42f * mt) + 0.28f * std::exp(-0.09f * mt)) + 0.0011f) * smooth(-9.0f, 0.5f, p.y));
       bool lit = lum(src) > unit * 0.0015f;
       float e = 0.12f;
       V g = {0, 0, 0};
@@ -378,7 +379,7 @@ static Sky marchSky(V ro, V rd, Rng& r, bool fine) {
   return out;
 }
 
-static const int PN = 80;
+static const int PN = 128;
 static std::vector<V> basis[NS];
 static V basisMean[NS], basisDir[NS];
 static thread_local std::vector<V> probe;
@@ -408,8 +409,8 @@ static void buildBasis(V plane) {
         if (q > 1.1f) continue;
         V d = {2 * x / (1 + q), 2 * y / (1 + q), (1 - q) / (1 + q)};
         V c = {0, 0, 0};
-        for (int s = 0; s < 3; s++) c = c + marchSky(plane, norm(d + r.ball() * 0.012f), r, false).c;
-        basis[b][j * PN + i] = c * (1 / 3.f);
+        for (int s = 0; s < 2; s++) c = c + marchSky(plane, norm(d + r.ball() * 0.012f), r, false).c;
+        basis[b][j * PN + i] = c * 0.5f;
       }
     }
     probe = basis[b];
@@ -434,8 +435,8 @@ static void setLight(float t0, float dt) {
     for (int i = 0; i < NS; i++) power[i] += strokePower(t, i) / 8;
     strobeNow += strobe(t) / 8;
   }
-  probe.assign(PN * PN, V{0.62f, 0.76f, 1.0f} * (unit * 0.0011f));
-  probeMean = V{0.62f, 0.76f, 1.0f} * (unit * 0.0011f);
+  probe.assign(PN * PN, V{0.62f, 0.76f, 1.0f} * (unit * 0.0034f));
+  probeMean = V{0.62f, 0.76f, 1.0f} * (unit * 0.0034f);
   probeDir = V{0.1f, 0, 1} * (unit * 1e-5f);
   for (int b = 0; b < NS; b++) {
     if (power[b] < 1e-6f) continue;
@@ -530,7 +531,7 @@ static const float lensR = 0.0020f;
 static V planePos = {0, 0, 0};
 
 static const int SW = 1500, SH = 2100;
-static std::vector<std::array<float, 4>> pane;
+static std::vector<std::array<float, 4>> pane, paneSoft;
 
 static void buildPane() {
   pane.assign((size_t)SW * SH, {0, 0, 0, 0});
@@ -585,6 +586,29 @@ static void buildPane() {
     }
 }
 
+static void softenPane() {
+  const int R = 9;
+  float k[R + 1], sum = 0;
+  for (int i = 0; i <= R; i++) { k[i] = std::exp(-i * i / 32.f); sum += i ? 2 * k[i] : k[i]; }
+  std::vector<std::array<float, 4>> t(pane.size());
+  paneSoft.resize(pane.size());
+  for (int pass = 0; pass < 2; pass++) {
+    auto& in = pass ? t : pane;
+    auto& out = pass ? paneSoft : t;
+#pragma omp parallel for
+    for (int y = 0; y < SH; y++)
+      for (int x = 0; x < SW; x++) {
+        std::array<float, 4> c = {0, 0, 0, 0};
+        for (int i = -R; i <= R; i++) {
+          int u = pass ? x : std::clamp(x + i, 0, SW - 1), v = pass ? std::clamp(y + i, 0, SH - 1) : y;
+          auto& q = in[(size_t)v * SW + u];
+          for (int m = 0; m < 4; m++) c[m] += q[m] * k[std::abs(i)] / sum;
+        }
+        out[(size_t)y * SW + x] = c;
+      }
+  }
+}
+
 static float openingSd(float x, float y) {
   const float hx = 0.116f, hy = 0.168f, r = 0.088f;
   float qx = std::fabs(x) - hx + r, qy = std::fabs(y) - hy + r;
@@ -614,9 +638,16 @@ static V shadeWall(V p, Rng& r) {
       if (openingSd(p.x + d.x * t, p.y + d.y * t) < 0) c = c + probeAt(d) * 0.25f;
     }
   }
-  float dirt = 0.85f + 0.3f * tableAt(value, {p.x * 3, p.y * 3, 0.2f});
-  float amb = 0.050f + 0.020f * clampf(p.y * 3 + 0.5f, 0, 1);
-  c = c + probeMean * amb + V{1.0f, 0.70f, 0.46f} * (unit * 0.0034f * (0.55f + 0.45f * clampf(0.5f - p.y * 2.5f, 0, 1)));
+  float dirt = 0.80f + 0.28f * tableAt(value, {p.x * 3, p.y * 3, 0.2f}) + 0.12f * tableAt(value, {p.x * 17, p.y * 17, 0.6f});
+  float grain = 0.90f + 0.22f * tableAt(worley, {p.x * 46, p.y * 46, 0.3f});
+  float sd = openingSd(p.x, p.y);
+  float groove = 1 - 0.65f * smooth(0.0016f, 0.0004f, std::fabs(sd - 0.0405f));
+  V lamp = norm({0.45f, 0.55f, -0.70f});
+  float key = std::max(0.f, dot(n, lamp)), rim = std::pow(std::max(0.f, dot(n, norm({-0.50f, -0.60f, -0.62f}))), 2.f);
+  float fall = 0.45f + 0.75f * clampf(0.5f + p.x * 2.2f + p.y * 1.6f, 0, 1);
+  c = c + probeMean * (0.060f + 0.030f * clampf(p.y * 3 + 0.5f, 0, 1)) * (0.35f + 0.65f * std::max(0.f, -n.z));
+  c = c + V{1.0f, 0.70f, 0.45f} * (unit * fall * (0.0009f + 0.0075f * key)) + V{0.55f, 0.72f, 1.0f} * (unit * 0.0022f * rim);
+  dirt *= grain * groove;
   return c * V{0.60f, 0.585f, 0.55f} * dirt;
 }
 
@@ -624,7 +655,7 @@ static V shadeWing(V p, V rd, WingP w, Rng& r) {
   float e = 0.004f;
   V n = norm({wing(p + V{e, 0, 0}).d - wing(p - V{e, 0, 0}).d, wing(p + V{0, e, 0}).d - wing(p - V{0, e, 0}).d, wing(p + V{0, 0, e}).d - wing(p - V{0, 0, e}).d});
   float a1 = tableAt(value, {p.x * 0.06f, p.z * 0.06f, 0.2f}), a2 = tableAt(value, {p.x * 0.05f, p.z * 0.9f, 0.6f}), a3 = tableAt(value, {p.x * 0.7f, p.z * 0.7f, 0.9f});
-  float alb = 0.27f + 0.08f * a1 - 0.17f * smooth(0.50f, 0.85f, a2) + 0.03f * a3, rough = 0.20f + 0.16f * a2 + 0.06f * a3, gap = 0;
+  float alb = 0.27f + 0.08f * a1 - 0.17f * smooth(0.50f, 0.85f, a2) + 0.03f * a3, rough = 0.15f + 0.17f * a2 + 0.05f * a3, gap = 0, rivet = 0;
   if (w.part == 0) {
     float ch = leAt(w.s) - teAt(w.s), x = w.u * ch;
     auto line = [&](float d, float wd) { return smooth(wd * 1.9f, wd * 0.6f, std::fabs(d)); };
@@ -641,6 +672,23 @@ static V shadeWing(V p, V rd, WingP w, Rng& r) {
       if (w.u > 0.70f) for (float q : {5.9f, 12.1f, 14.9f}) gap = std::max(gap, 0.95f * line(w.s - q, 0.014f));
       alb *= 0.80f + 0.36f * std::fmod(std::fabs(std::sin(cell * 91.7f + std::floor(w.u * 4.2f) * 37.1f)) * 43.7f, 1.f);
       if (w.u < 0.10f) { alb = 0.62f; rough = 0.12f; }
+      float px = std::fmod(x, 0.034f) - 0.017f, ps = std::fmod(w.s, 0.034f) - 0.017f;
+      auto dots = [&](float across, float along) { return smooth(0.0052f, 0.0022f, std::hypot(across, along)); };
+      if (w.s < 13) {
+        for (float q : {0.014f, -0.014f}) {
+          if (w.u < 0.66f) rivet = std::max(rivet, dots(f - q, px));
+          for (float g : {0.16f, 0.42f, 0.565f}) rivet = std::max(rivet, dots(x - g * ch - q, ps));
+        }
+        if (w.u > 0.17f && w.u < 0.41f) rivet = std::max(rivet, 0.7f * dots(f - 0.31f, px) + 0.7f * dots(f + 0.31f, px));
+      }
+      alb *= 1 - 0.42f * rivet;
+      float run = tableAt(value, {0.13f, w.s * 1.35f, 0.41f}) * 0.6f + tableAt(value, {0.77f, w.s * 4.1f, 0.13f}) * 0.4f;
+      float behind = std::max(std::exp(-std::max(w.u - 0.16f, 0.f) * 9) * (w.u > 0.16f), std::max(std::exp(-std::max(w.u - 0.565f, 0.f) * 11) * (w.u > 0.565f), std::exp(-std::max(w.u - 0.70f, 0.f) * 6) * (w.u > 0.70f)));
+      float grime = smooth(0.50f, 0.78f, run) * behind;
+      alb *= 1 - 0.55f * grime;
+      rough += 0.16f * grime;
+      float scuff = smooth(0.66f, 0.80f, tableAt(value, {p.x * 0.31f, p.z * 0.31f, 0.27f}));
+      alb *= 1 + 0.22f * scuff;
       float stain = smooth(0.62f, 0.9f, tableAt(value, {p.x * 0.02f, p.z * 0.55f, 0.35f})) * smooth(0.68f, 0.85f, w.u);
       alb *= 1 - 0.62f * stain;
     } else alb = 0.55f + 0.05f * a1;
@@ -649,9 +697,10 @@ static V shadeWing(V p, V rd, WingP w, Rng& r) {
   alb *= 1 - gap;
   V c = {0, 0, 0};
   for (int i = 0; i < 4; i++) c = c + probeAt(cosDir(n, r)) * (0.25f * alb);
-  float cs = clampf(-dot(rd, n), 0, 1), F = 0.045f + 0.955f * std::pow(1 - cs, 5.f);
+  c = c + V{0.60f, 0.76f, 1.0f} * (unit * 0.0115f * alb * std::max(0.f, dot(n, MOON)));
+  float cs = clampf(-dot(rd, n), 0, 1), F = 0.055f + 0.945f * std::pow(1 - cs, 5.f);
   for (int i = 0; i < 3; i++) {
-    V h = norm(n + V{r.g(), r.g(), r.g()} * (rough * rough * 0.9f));
+    V h = norm(n + V{r.g(), r.g(), r.g()} * (rough * rough * 0.75f));
     V q = rd - h * (2 * dot(rd, h));
     c = c + probeAt(norm(q)) * (F * (1 - gap) / 3.f);
   }
@@ -691,7 +740,7 @@ static V trace(V ro, V rd, Rng& r) {
   float mul = 0.94f;
   {
     int i = clampf((g.x / 0.25f + 0.5f) * SW, 0, SW - 1), j = clampf((g.y / 0.35f + 0.5f) * SH, 0, SH - 1);
-    auto& q = pane[(size_t)j * SW + i];
+    auto& q = (blurNow < lensR * 1.6f ? paneSoft : pane)[(size_t)j * SW + i];
     V lp = ro + probeDir * (-ro.z / std::max(probeDir.z, 0.2f));
     float vx = g.x - lp.x, vy = g.y - lp.y, vl = std::max(vx * vx + vy * vy, 1e-9f);
     float c2 = (vx * vx - vy * vy) / vl, s2 = 2 * vx * vy / vl;
@@ -731,7 +780,7 @@ static V trace(V ro, V rd, Rng& r) {
       float du = cu - iu - 0.5f - 0.3f * hash1(iu * 7919 + iv, 22), dv = cv - iv - 0.5f - 0.3f * hash1(iu * 7919 + iv, 23);
       c = c + V{0.9f, 0.95f, 1} * (unit * skyT * 0.10f * std::pow((hs - 0.86f) / 0.14f, 5.f) * std::exp(-(du * du + dv * dv) / 0.03f));
     }
-    c = c + V{0.55f, 0.70f, 1.0f} * (unit * skyT * 0.0009f);
+    c = c + V{0.55f, 0.70f, 1.0f} * (unit * skyT * 0.0016f);
   }
   float bx = (g.x - 0.03f) / 0.075f, by = (g.y + 0.075f) / 0.10f, jump = std::exp(-(bx * bx + by * by));
   float knit = 0.75f + 0.25f * std::sin(g.x * 900 + 3 * std::sin(g.y * 420));
@@ -803,6 +852,19 @@ static std::vector<uint8_t> phone(std::vector<V> im, int w, int h, float ex, flo
   float sc = w / 1080.f, readNoise = 0.0012f;
   for (auto& c : im) c = c * ex;
   const int q = 4;
+  {
+    auto src = im;
+#pragma omp parallel for
+    for (int y = 1; y < h - 1; y++)
+      for (int x = 1; x < w - 1; x++) {
+        float lo = 1e30f, hi = 0;
+        for (int b = -1; b <= 1; b++)
+          for (int a = -1; a <= 1; a++)
+            if (a || b) { float l = lum(src[(size_t)(y + b) * w + x + a]); lo = std::min(lo, l); hi = std::max(hi, l); }
+        float l = lum(src[(size_t)y * w + x]), t = clampf(l, lo, hi);
+        if (l > 1e-9f) im[(size_t)y * w + x] = src[(size_t)y * w + x] * (t / l);
+      }
+  }
   int bw = (w + q - 1) / q, bh = (h + q - 1) / q;
   std::vector<V> small((size_t)bw * bh, V{0, 0, 0});
   std::vector<float> cnt((size_t)bw * bh, 0);
@@ -878,6 +940,7 @@ int main(int argc, char** argv) {
   buildSources();
   solveLight();
   buildPane();
+  softenPane();
   buildBasis({0, 0, 0});
   unit = meter({2.5f, 0.12f, 0.45f, 0.25f, 0.10f});
   buildGain();
