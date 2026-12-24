@@ -339,8 +339,8 @@ static Sky marchSky(V ro, V rd, Rng& r, bool fine) {
       float c0 = cloudDist(p, false), ge = 0.07f;
       V nn = norm({cloudDist(p + V{ge, 0, 0}, false) - c0, cloudDist(p + V{0, ge, 0}, false) - c0, cloudDist(p + V{0, 0, ge}, false) - c0});
       float wrap = clampf((dot(nn, MOON) + 0.35f) / 1.35f, 0, 1), skyward = 0.5f + 0.5f * nn.y;
-      float moonIn = 0.0135f * (0.10f + 0.90f * wrap) * (0.50f * std::exp(-0.30f * mt) + 0.34f * std::exp(-0.07f * mt) + 0.16f * std::exp(-0.012f * mt));
-      V amb = (V{0.62f, 0.77f, 1.0f} * moonIn + V{0.50f, 0.68f, 1.0f} * (0.0006f + 0.0024f * skyward)) * (unit * smooth(-9.0f, 0.5f, p.y));
+      float moonIn = 0.0180f * (0.10f + 0.90f * wrap) * (0.50f * std::exp(-0.30f * mt) + 0.34f * std::exp(-0.07f * mt) + 0.16f * std::exp(-0.012f * mt));
+      V amb = (V{0.62f, 0.77f, 1.0f} * moonIn + V{0.50f, 0.68f, 1.0f} * (0.0008f + 0.0032f * skyward)) * (unit * smooth(-9.0f, 0.5f, p.y));
       bool lit = lum(src) > unit * 0.0015f;
       float e = 0.12f;
       V g = {0, 0, 0};
