@@ -835,8 +835,8 @@ static std::vector<uint8_t> phone(std::vector<V> im, int w, int h, float ex, flo
   Rng r(seed);
   for (auto& v : nz) { float g = r.g(); v = {g, g, g}; }
   for (auto& v : nc) v = {r.g(), r.g() * 0.7f, r.g()};
-  blur(nz, w, h, 0.75f * std::max(sc, 0.5f));
-  blur(nc, w, h, 2.6f * std::max(sc, 0.5f));
+  blur(nz, w, h, 1.05f * std::max(sc, 0.5f));
+  blur(nc, w, h, 4.2f * std::max(sc, 0.5f));
   auto tone = [](float x) {
     x = std::max(x, 0.f);
     float a = 1 - std::exp(-x * (1 + 0.45f * x));
@@ -913,7 +913,7 @@ int main(int argc, char** argv) {
     }
     char name[64];
     snprintf(name, sizeof name, "f%04d.png", fr);
-    writePng(name, phone(im, w, h, ex, 0.085f * std::pow(std::max(gain[fr], 0.8f), 0.55f), 99 + fr), w, h);
+    writePng(name, phone(im, w, h, ex, 0.080f * std::pow(std::max(gain[fr], 0.8f), 0.22f), 99 + fr), w, h);
     lap(name);
   }
 }
