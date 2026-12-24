@@ -77,15 +77,15 @@ int main(int argc, char** argv) {
       bump += g * (std::exp(-d / 0.045f) * std::sin(TAU * (118 - 260 * std::min(d, 0.1f)) * d) + 0.4f * std::exp(-d / 0.02f) * std::sin(TAU * 332 * d));
       if (d < 0.05f) click += g * h() * std::exp(-d / 0.0035f);
     };
-    thud(BUMP, 0.75f);
-    thud(BUMP + 0.085f, 0.28f);
+    thud(BUMP, 1.25f);
+    thud(BUMP + 0.085f, 0.5f);
     thud(DROP + 0.22f, 0.22f);
     bump += tap1(click) * 0.9f + tap2(click) * 0.8f;
 
-    float mid = drone * 0.55f * close + body(a) * 0.10f + plastic * 0.55f + chime * 1.15f + cloth + bump;
+    float mid = drone * 0.40f * close + body(a) * 0.10f + plastic * 0.8f + chime * 1.15f + cloth + bump;
     float l = mid + vl, r = mid * 0.97f + vr;
     env = std::max(std::fabs(mid), env * std::exp(-1.f / (0.09f * SR)));
-    float want = std::min(1.f, 0.34f / std::max(env, 0.01f));
+    float want = std::min(1.f, 0.42f / std::max(env, 0.01f));
     agc += (want - agc) * (want < agc ? 1 - std::exp(-1.f / (0.004f * SR)) : 1 - std::exp(-1.f / (0.45f * SR)));
     l *= agc; r *= agc;
     float fade = std::min(1.f, t / 0.012f);

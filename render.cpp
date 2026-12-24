@@ -334,7 +334,7 @@ static Sky marchSky(V ro, V rd, Rng& r, bool fine) {
       inside++;
       V src = phiColor(p);
       float up = density(p + V{-0.05f, 0.16f, -0.05f}, false);
-      V amb = V{0.62f, 0.76f, 1.0f} * (unit * 0.0026f * (0.30f + 0.70f * (1 - up)) * smooth(-7.5f, 1.5f, p.y));
+      V amb = V{0.62f, 0.76f, 1.0f} * (unit * 0.0050f * (0.22f + 0.70f * (1 - up)) * smooth(-7.5f, 1.5f, p.y));
       bool lit = lum(src) > unit * 0.0004f;
       float e = 0.12f;
       V g = {0, 0, 0};
@@ -525,7 +525,7 @@ static WingP wing(V p) {
 }
 
 struct Film { int w, h, spp; };
-static const float lensR = 0.0017f;
+static const float lensR = 0.0020f;
 static V planePos = {0, 0, 0};
 
 static const int SW = 1500, SH = 2100;
@@ -615,7 +615,7 @@ static V shadeWall(V p, Rng& r) {
   }
   float dirt = 0.85f + 0.3f * tableAt(value, {p.x * 3, p.y * 3, 0.2f});
   float amb = 0.050f + 0.020f * clampf(p.y * 3 + 0.5f, 0, 1);
-  c = c + probeMean * amb + V{1.0f, 0.70f, 0.46f} * (unit * 0.0046f * (0.55f + 0.45f * clampf(0.5f - p.y * 2.5f, 0, 1)));
+  c = c + probeMean * amb + V{1.0f, 0.70f, 0.46f} * (unit * 0.0034f * (0.55f + 0.45f * clampf(0.5f - p.y * 2.5f, 0, 1)));
   return c * V{0.60f, 0.585f, 0.55f} * dirt;
 }
 
@@ -659,7 +659,7 @@ static V shadeWing(V p, V rd, WingP w, Rng& r) {
   float R2 = dot(l, l);
   float nl = std::max(0.f, dot(n, norm(l))) + 0.05f;
   c = c + V{1.0f, 0.045f, 0.02f} * (unit * 0.022f * alb * nl / (R2 + 0.02f));
-  if (strobeNow > 0) c = c + V{0.95f, 0.97f, 1.0f} * (unit * 0.9f * strobeNow * alb * nl / (R2 + 0.05f));
+  if (strobeNow > 0) c = c + V{0.95f, 0.97f, 1.0f} * (unit * 2.2f * strobeNow * alb * nl / (R2 + 0.05f));
   return c;
 }
 
@@ -720,7 +720,7 @@ static V trace(V ro, V rd, Rng& r) {
   float nd = len(to), ca = dot(to * (1 / nd), rd);
   float ang = std::sqrt(std::max(0.f, 2 * (1 - ca)));
   if (!hit || w > nd - 0.4f) c = c + V{1.0f, 0.10f, 0.05f} * (unit * (1.6f * std::exp(-ang * ang / (0.0022f * 0.0022f)) + 0.006f * std::exp(-ang / 0.012f)));
-  if (strobeNow > 0 && (!hit || w > nd - 0.6f)) c = c + V{0.93f, 0.96f, 1.0f} * (unit * strobeNow * (14.f * std::exp(-ang * ang / (0.0030f * 0.0030f)) + 0.05f * std::exp(-ang / 0.02f) + 0.006f * std::exp(-ang / 0.12f)));
+  if (strobeNow > 0 && (!hit || w > nd - 0.6f)) c = c + V{0.93f, 0.96f, 1.0f} * (unit * strobeNow * (14.f * std::exp(-ang * ang / (0.0030f * 0.0030f)) + 0.09f * std::exp(-ang / 0.02f) + 0.011f * std::exp(-ang / 0.12f)));
   if (!hit) {
     float cu = rd.x / rd.z * 260, cv = rd.y / rd.z * 260;
     int iu = (int)std::floor(cu), iv = (int)std::floor(cv);
@@ -733,7 +733,7 @@ static V trace(V ro, V rd, Rng& r) {
   }
   float bx = (g.x - 0.03f) / 0.075f, by = (g.y + 0.075f) / 0.10f, jump = std::exp(-(bx * bx + by * by));
   float knit = 0.75f + 0.25f * std::sin(g.x * 900 + 3 * std::sin(g.y * 420));
-  add = add + V{1.0f, 0.66f, 0.44f} * (unit * (0.0007f + 0.0050f * jump * knit * smooth(-0.205f, -0.275f, ro.z)));
+  add = add + V{1.0f, 0.66f, 0.44f} * (unit * (0.0007f + 0.0019f * jump * knit * smooth(-0.205f, -0.275f, ro.z)));
   return c * mul + add;
 }
 
@@ -882,7 +882,7 @@ int main(int argc, char** argv) {
   lap("ready");
   const float readout = 0.55f / FPS;
   for (int fr = from; fr < to; fr += skip) {
-    float T = fr / (float)FPS, ex = gain[fr] * 1.15f, shutter = mix(0.42f, 0.92f, smooth(1.0f, 5.0f, gain[fr])) / FPS;
+    float T = fr / (float)FPS, ex = gain[fr] * 0.98f, shutter = mix(0.42f, 0.92f, smooth(1.0f, 5.0f, gain[fr])) / FPS;
     Cam mid = cameraAt(T);
     planePos = {mid.plane, 0, 0};
     YB = 0.0022f + mid.wingBend;
