@@ -1,0 +1,23 @@
+name: encode
+on:
+  workflow_dispatch:
+    inputs:
+      run: { required: true }
+permissions: { contents: read, actions: read }
+jobs:
+  encode:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: gh run download ${{ inputs.run }} -p 'frames-*' -D parts && mv parts/*/f*.png .
+        env: { GH_TOKEN: "${{ github.token }}" }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+      - run: g++ -O2 audio.cpp -o audio && ./audio sound.wav
+      - run: |
+          test "$(ls f*.png | wc -l)" = 420
+          mkdir out
+          ffmpeg -v error -framerate 30 -i f%04d.png -i sound.wav -af loudnorm=I=-16:TP=-1.5:LRA=11 -ar 48000 -vf "scale=1080:1920:flags=bicubic:out_color_matrix=bt709,format=yuv420p" -c:v libx264 -preset medium -crf 21 -maxrate 18M -bufsize 30M -color_primaries bt709 -color_trc bt709 -colorspace bt709 -c:a aac -b:a 192k -t 14 -movflags +faststart out/seat-23a.mp4
+          ffmpeg -hide_banner -i out/seat-23a.mp4 -af ebur128=peak=true -f null - 2>&1 | grep -E 'I:|Peak:' | tail -2
+          ls -la out
+      - uses: actions/upload-artifact@v5
+        with: { name: film, path: out, retention-days: 14 }
