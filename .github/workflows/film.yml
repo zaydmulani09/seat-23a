@@ -1,0 +1,43 @@
+name: film
+on:
+  workflow_dispatch:
+    inputs:
+      width: { default: "360" }
+      samples: { default: "5" }
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs: { list: "${{ steps.p.outputs.list }}" }
+    steps:
+      - id: p
+        run: echo "list=$(seq 0 21 399 | jq -sc .)" >> "$GITHUB_OUTPUT"
+  frames:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      matrix:
+        start: ${{ fromJson(needs.plan.outputs.list) }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: g++ -O3 -march=x86-64-v3 -ffast-math -fno-finite-math-only -fopenmp render.cpp -o render
+      - run: ./render ${{ inputs.width }} ${{ inputs.samples }} ${{ matrix.start }} $((${{ matrix.start }} + 21))
+      - uses: actions/upload-artifact@v5
+        with: { name: "frames-${{ matrix.start }}", path: "f*.png", retention-days: 3 }
+  film:
+    needs: frames
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v6
+        with: { pattern: "frames-*", merge-multiple: true }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+      - run: g++ -O2 audio.cpp -o audio && ./audio sound.wav
+      - run: |
+          test "$(ls f*.png | wc -l)" = 420
+          ffmpeg -v error -framerate 30 -i f%04d.png -i sound.wav -af loudnorm=I=-16:TP=-1.5:LRA=11 -ar 48000 -vf "scale=1080:1920:flags=bicubic:out_color_matrix=bt709,format=yuv420p" -c:v libx264 -preset slow -crf 17 -color_primaries bt709 -color_trc bt709 -colorspace bt709 -c:a aac -b:a 192k -t 14 -movflags +faststart seat-23a.mp4
+          ffmpeg -v error -i seat-23a.mp4 -vf "fps=2,scale=216:-1,tile=7x4" -frames:v 1 sheet.png
+          mkdir out && cp seat-23a.mp4 sheet.png sound.wav out/
+          ffprobe -v error -show_entries stream=codec_name,width,height,nb_frames,duration -of csv=p=0 seat-23a.mp4
+      - uses: actions/upload-artifact@v5
+        with: { name: film, path: out, retention-days: 14 }

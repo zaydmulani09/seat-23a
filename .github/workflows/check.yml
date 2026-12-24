@@ -1,0 +1,23 @@
+name: check
+on:
+  workflow_dispatch:
+jobs:
+  frames:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      matrix:
+        f: ["10 80 35", "134 180 40", "218 235 3", "245 290 34", "362 420 21"]
+    steps:
+      - uses: actions/checkout@v5
+      - run: g++ -O3 -march=x86-64-v3 -ffast-math -fno-finite-math-only -fopenmp render.cpp -o render
+      - run: ./render 450 5 ${{ matrix.f }}
+      - uses: actions/upload-artifact@v5
+        with: { name: "check-${{ strategy.job-index }}", path: "f*.png", retention-days: 3 }
+  sound:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: g++ -O2 audio.cpp -o audio && ./audio sound.wav
+      - uses: actions/upload-artifact@v5
+        with: { name: check-sound, path: sound.wav, retention-days: 3 }

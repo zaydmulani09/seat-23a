@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <string>
 #include <vector>
+#include "timeline.h"
 
 struct V { float x, y, z; };
 static inline V operator+(V a, V b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
@@ -213,7 +214,9 @@ struct F4 {
 
 struct Source { std::vector<V> path; float outside; V tint; };
 static std::array<Source, NS> sources;
-static std::array<float, NS> power;
+static thread_local std::array<float, NS> power;
+static thread_local float strobeNow = 0;
+static float unit = 1;
 static const int DX = 120, DY = 60, DZ = 90;
 static std::vector<F4> phi;
 
@@ -297,6 +300,8 @@ static V phiColor(V p) {
   return c;
 }
 
+static float lum(V c) { return 0.2126f * c.x + 0.7152f * c.y + 0.0722f * c.z; }
+
 struct Sky { V c; float T; };
 
 static Sky marchSky(V ro, V rd, Rng& r, bool fine) {
@@ -328,9 +333,13 @@ static Sky marchSky(V ro, V rd, Rng& r, bool fine) {
     } else {
       inside++;
       V src = phiColor(p);
+      float up = density(p + V{-0.05f, 0.16f, -0.05f}, false);
+      V amb = V{0.62f, 0.76f, 1.0f} * (unit * 0.0026f * (0.30f + 0.70f * (1 - up)) * smooth(-7.5f, 1.5f, p.y));
+      bool lit = lum(src) > unit * 0.0004f;
       float e = 0.12f;
-      V g = {phiSum(p + V{e, 0, 0}) - phiSum(p - V{e, 0, 0}), phiSum(p + V{0, e, 0}) - phiSum(p - V{0, e, 0}), phiSum(p + V{0, 0, e}) - phiSum(p - V{0, 0, e})};
-      if (len(g) > 1e-9f) {
+      V g = {0, 0, 0};
+      if (lit) g = {phiSum(p + V{e, 0, 0}) - phiSum(p - V{e, 0, 0}), phiSum(p + V{0, e, 0}) - phiSum(p - V{0, e, 0}), phiSum(p + V{0, 0, e}) - phiSum(p - V{0, 0, e})};
+      if (lit && len(g) > 1e-9f) {
         g = norm(g);
         float tau = 0, prev = 0;
         static const float ks[5] = {0.03f, 0.08f, 0.17f, 0.32f, 0.55f};
@@ -342,7 +351,7 @@ static Sky marchSky(V ro, V rd, Rng& r, bool fine) {
       }
       src = src * (1 / (4 * PI));
       for (int i = 0; i < NS; i++) {
-        if (sources[i].outside == 0 || power[i] <= 0) continue;
+        if (sources[i].outside == 0 || power[i] <= 1e-5f) continue;
         V l = sources[i].path[r.u() % sources[i].path.size()];
         V dl = l - p;
         float R = len(dl);
@@ -357,6 +366,7 @@ static Sky marchSky(V ro, V rd, Rng& r, bool fine) {
         float ms = 0.55f * std::exp(-tau * 0.5f) + 0.45f * std::exp(-tau * 0.13f) + 0.12f * std::exp(-tau * 0.03f);
         src = src + sources[i].tint * (power[i] * ms / (4 * PI * (R * R + 0.05f)) * (1 / (4 * PI)) * 3.2f);
       }
+      src = src + amb;
       float a1 = 1 - std::exp(-s * step);
       out.c = out.c + src * (a1 * out.T);
       out.T *= 1 - a1;
@@ -368,8 +378,10 @@ static Sky marchSky(V ro, V rd, Rng& r, bool fine) {
 }
 
 static const int PN = 80;
-static std::vector<V> probe;
-static V probeMean, probeDir;
+static std::vector<V> basis[NS];
+static V basisMean[NS], basisDir[NS];
+static thread_local std::vector<V> probe;
+static thread_local V probeMean, probeDir;
 
 static V probeAt(V d) {
   if (d.z < 0) return probeAt(norm({d.x, d.y, -d.z + 0.02f})) * 0.20f;
@@ -379,35 +391,95 @@ static V probeAt(V d) {
   return (probe[j * PN + i] * (1 - x) + probe[j * PN + i + 1] * x) * (1 - y) + (probe[(j + 1) * PN + i] * (1 - x) + probe[(j + 1) * PN + i + 1] * x) * y;
 }
 
-static float lum(V c) { return 0.2126f * c.x + 0.7152f * c.y + 0.0722f * c.z; }
 
-static void buildProbe(V plane) {
-  probe.assign(PN * PN, V{0, 0, 0});
+static void buildBasis(V plane) {
+  float keep = unit;
+  unit = 0;
+  for (int b = 0; b < NS; b++) {
+    basis[b].assign(PN * PN, V{0, 0, 0});
 #pragma omp parallel for schedule(dynamic, 2)
-  for (int j = 0; j < PN; j++)
-    for (int i = 0; i < PN; i++) {
-      Rng r(j * PN + i + 5);
-      float x = (i + 0.5f) / PN * 2 - 1, y = (j + 0.5f) / PN * 2 - 1, q = x * x + y * y;
-      if (q > 1.1f) continue;
-      V d = {2 * x / (1 + q), 2 * y / (1 + q), (1 - q) / (1 + q)};
-      V c = {0, 0, 0};
-      for (int s = 0; s < 6; s++) c = c + marchSky(plane, norm(d + r.ball() * 0.012f), r, false).c;
-      probe[j * PN + i] = c * (1 / 6.f);
+    for (int j = 0; j < PN; j++) {
+      power = {};
+      power[b] = 1;
+      for (int i = 0; i < PN; i++) {
+        Rng r(j * PN + i + 5);
+        float x = (i + 0.5f) / PN * 2 - 1, y = (j + 0.5f) / PN * 2 - 1, q = x * x + y * y;
+        if (q > 1.1f) continue;
+        V d = {2 * x / (1 + q), 2 * y / (1 + q), (1 - q) / (1 + q)};
+        V c = {0, 0, 0};
+        for (int s = 0; s < 3; s++) c = c + marchSky(plane, norm(d + r.ball() * 0.012f), r, false).c;
+        basis[b][j * PN + i] = c * (1 / 3.f);
+      }
     }
-  probeMean = {0, 0, 0};
-  probeDir = {0, 0, 0};
-  Rng r(3);
-  for (int i = 0; i < 20000; i++) {
-    V d = r.ball();
-    d.z = std::fabs(d.z);
-    V c = probeAt(d);
-    probeMean = probeMean + c * (1 / 20000.f);
-    probeDir = probeDir + d * lum(c);
+    probe = basis[b];
+    basisMean[b] = basisDir[b] = {0, 0, 0};
+    Rng r(3);
+    for (int i = 0; i < 8000; i++) {
+      V d = r.ball();
+      d.z = std::fabs(d.z);
+      V c = probeAt(d);
+      basisMean[b] = basisMean[b] + c * (1 / 8000.f);
+      basisDir[b] = basisDir[b] + d * (lum(c) / 8000.f);
+    }
+  }
+  unit = keep;
+}
+
+static void setLight(float t0, float dt) {
+  power = {};
+  strobeNow = 0;
+  for (int k = 0; k < 8; k++) {
+    float t = t0 + dt * (k + 0.5f) / 8;
+    for (int i = 0; i < NS; i++) power[i] += strokePower(t, i) / 8;
+    strobeNow += strobe(t) / 8;
+  }
+  probe.assign(PN * PN, V{0.62f, 0.76f, 1.0f} * (unit * 0.0011f));
+  probeMean = V{0.62f, 0.76f, 1.0f} * (unit * 0.0011f);
+  probeDir = V{0.1f, 0, 1} * (unit * 1e-5f);
+  for (int b = 0; b < NS; b++) {
+    if (power[b] < 1e-6f) continue;
+    for (int i = 0; i < PN * PN; i++) probe[i] = probe[i] + basis[b][i] * power[b];
+    probeMean = probeMean + basisMean[b] * power[b];
+    probeDir = probeDir + basisDir[b] * power[b];
   }
   probeDir = norm(probeDir);
 }
 
-static const float ZW = 15.8f, YA = 0.07f, YB = 0.0022f, Y0 = -1.95f, RA = 0.9f, TH1 = 1.36f, WL = 1.75f;
+static float meter(const std::array<float, NS>& p) {
+  std::vector<float> v;
+  for (int j = 0; j < PN; j += 2)
+    for (int i = 0; i < PN; i += 2) {
+      float x = (i + 0.5f) / PN * 2 - 1, y = (j + 0.5f) / PN * 2 - 1;
+      if (std::fabs(x - 0.07f) > 0.24f || std::fabs(y) > 0.30f) continue;
+      V c = {0, 0, 0};
+      for (int b = 0; b < NS; b++) c = c + basis[b][j * PN + i] * p[b];
+      v.push_back(lum(c));
+    }
+  size_t k = v.size() * 88 / 100;
+  std::nth_element(v.begin(), v.begin() + k, v.end());
+  return v[k];
+}
+
+static std::vector<float> gain;
+
+static void buildGain() {
+  gain.resize(FRAMES);
+  float g = 8.0f, seen[5] = {0, 0, 0, 0, 0};
+  for (int f = 0; f < FRAMES; f++) {
+    std::array<float, NS> p{};
+    for (int k = 0; k < 6; k++) for (int i = 0; i < NS; i++) p[i] += strokePower((f + k / 6.f) / FPS, i) / 6;
+    gain[f] = g;
+    float m = meter(p) / unit;
+    float want = std::min(8.0f, 0.95f / (seen[2] + 0.02f));
+    g *= std::pow(want / g, want < g ? 0.34f : 0.026f);
+    for (int k = 4; k > 0; k--) seen[k] = seen[k - 1];
+    seen[0] = m;
+  }
+}
+
+static const float ZW = 15.8f, YA = 0.07f, Y0 = -1.95f, RA = 0.9f, TH1 = 1.36f, WL = 1.75f;
+
+static float YB = 0.0022f;
 
 struct WingP { float d, s, u, n; int part; };
 
@@ -415,9 +487,9 @@ static inline float leAt(float s) { return s < ZW ? 9.2f - 7.3f * s / ZW : 1.9f 
 static inline float teAt(float s) { return s < ZW ? 3.2f - 2.8f * s / ZW : 0.4f - 0.62f * std::pow((s - ZW) / 2.8f, 1.5f); }
 
 static WingP wing(V p) {
-  static const float th0 = std::atan(YA + 2 * YB * ZW), yw = Y0 + YA * ZW + YB * ZW * ZW;
-  static const float cz = ZW - RA * std::sin(th0), cy = yw + RA * std::cos(th0);
-  static const float ez = cz + RA * std::sin(TH1), ey = cy - RA * std::cos(TH1), arc = RA * (TH1 - th0);
+  const float th0 = std::atan(YA + 2 * YB * ZW), yw = Y0 + YA * ZW + YB * ZW * ZW;
+  const float cz = ZW - RA * std::sin(th0), cy = yw + RA * std::cos(th0);
+  const float ez = cz + RA * std::sin(TH1), ey = cy - RA * std::cos(TH1), arc = RA * (TH1 - th0);
   float s, n;
   if (p.z < ZW) {
     float m = YA + 2 * YB * p.z;
@@ -453,8 +525,7 @@ static WingP wing(V p) {
 }
 
 struct Film { int w, h, spp; };
-static V camPos = {-0.038f, 0.006f, -0.222f};
-static float yaw = 0.15f, pitch = -0.02f, roll = 0.035f, lensR = 0.0017f, hfov = 0.92f, focus = 1e6f;
+static const float lensR = 0.0017f;
 static V planePos = {0, 0, 0};
 
 static const int SW = 1500, SH = 2100;
@@ -544,7 +615,7 @@ static V shadeWall(V p, Rng& r) {
   }
   float dirt = 0.85f + 0.3f * tableAt(value, {p.x * 3, p.y * 3, 0.2f});
   float amb = 0.050f + 0.020f * clampf(p.y * 3 + 0.5f, 0, 1);
-  c = c + probeMean * amb + V{0.0016f, 0.0011f, 0.0007f} * (lum(probeMean) * 3);
+  c = c + probeMean * amb + V{1.0f, 0.70f, 0.46f} * (unit * 0.0046f * (0.55f + 0.45f * clampf(0.5f - p.y * 2.5f, 0, 1)));
   return c * V{0.60f, 0.585f, 0.55f} * dirt;
 }
 
@@ -552,7 +623,7 @@ static V shadeWing(V p, V rd, WingP w, Rng& r) {
   float e = 0.004f;
   V n = norm({wing(p + V{e, 0, 0}).d - wing(p - V{e, 0, 0}).d, wing(p + V{0, e, 0}).d - wing(p - V{0, e, 0}).d, wing(p + V{0, 0, e}).d - wing(p - V{0, 0, e}).d});
   float a1 = tableAt(value, {p.x * 0.06f, p.z * 0.06f, 0.2f}), a2 = tableAt(value, {p.x * 0.05f, p.z * 0.9f, 0.6f}), a3 = tableAt(value, {p.x * 0.7f, p.z * 0.7f, 0.9f});
-  float alb = 0.27f + 0.08f * a1 - 0.13f * smooth(0.55f, 0.9f, a2) + 0.03f * a3, rough = 0.20f + 0.16f * a2 + 0.06f * a3, gap = 0;
+  float alb = 0.27f + 0.08f * a1 - 0.17f * smooth(0.50f, 0.85f, a2) + 0.03f * a3, rough = 0.20f + 0.16f * a2 + 0.06f * a3, gap = 0;
   if (w.part == 0) {
     float ch = leAt(w.s) - teAt(w.s), x = w.u * ch;
     auto line = [&](float d, float wd) { return smooth(wd * 1.9f, wd * 0.6f, std::fabs(d)); };
@@ -570,7 +641,7 @@ static V shadeWing(V p, V rd, WingP w, Rng& r) {
       alb *= 0.80f + 0.36f * std::fmod(std::fabs(std::sin(cell * 91.7f + std::floor(w.u * 4.2f) * 37.1f)) * 43.7f, 1.f);
       if (w.u < 0.10f) { alb = 0.62f; rough = 0.12f; }
       float stain = smooth(0.62f, 0.9f, tableAt(value, {p.x * 0.02f, p.z * 0.55f, 0.35f})) * smooth(0.68f, 0.85f, w.u);
-      alb *= 1 - 0.45f * stain;
+      alb *= 1 - 0.62f * stain;
     } else alb = 0.55f + 0.05f * a1;
     n = norm(n + V{tableAt(value, {p.x * 0.22f, p.z * 0.22f, 0.5f}) - 0.5f, 0, tableAt(value, {p.x * 0.22f + .3f, p.z * 0.22f, 0.8f}) - 0.5f} * 0.06f);
   }
@@ -587,7 +658,8 @@ static V shadeWing(V p, V rd, WingP w, Rng& r) {
   V l = nav - p;
   float R2 = dot(l, l);
   float nl = std::max(0.f, dot(n, norm(l))) + 0.05f;
-  c = c + V{1.0f, 0.045f, 0.02f} * (lum(probeMean) * 0.9f * alb * nl / (R2 + 0.02f));
+  c = c + V{1.0f, 0.045f, 0.02f} * (unit * 0.022f * alb * nl / (R2 + 0.02f));
+  if (strobeNow > 0) c = c + V{0.95f, 0.97f, 1.0f} * (unit * 0.9f * strobeNow * alb * nl / (R2 + 0.05f));
   return c;
 }
 
@@ -624,13 +696,14 @@ static V trace(V ro, V rd, Rng& r) {
     float c2 = (vx * vx - vy * vy) / vl, s2 = 2 * vx * vy / vl;
     float al = q[0] > 1e-5f ? (q[1] * c2 + q[2] * s2) / q[0] : 0;
     float an = std::pow(clampf(0.5f - 0.5f * al, 0, 1), 9.f) + 0.03f;
-    add = probeMean * (q[0] * an * 3.2f + q[3] * 0.62f + 0.018f);
+    add = probeMean * (q[0] * an * 6.0f + q[3] * 0.85f + 0.018f);
     mul *= clampf(1 - 0.35f * q[3], 0.3f, 1);
     float hr = std::hypot(g.x, g.y + 0.128f);
     if (hr < 0.0016f) return probeMean * 0.02f;
   }
   float w = 1.5f;
   bool hit = false;
+  float skyT = 0;
   WingP wp{};
   V p = ro;
   for (int i = 0; i < 90 && w < 42; i++) {
@@ -641,12 +714,26 @@ static V trace(V ro, V rd, Rng& r) {
   }
   V c;
   if (hit) c = shadeWing(p, rd, wp, r);
-  else c = marchSky(planePos, rd, r, true).c;
+  else { Sky k = marchSky(planePos, rd, r, true); c = k.c; skyT = k.T; }
   V nav = {leAt(ZW + 0.2f) + 0.03f, Y0 + YA * ZW + YB * ZW * ZW + 0.05f, ZW + 0.1f};
   V to = nav - ro;
   float nd = len(to), ca = dot(to * (1 / nd), rd);
   float ang = std::sqrt(std::max(0.f, 2 * (1 - ca)));
-  if (!hit || w > nd - 0.4f) c = c + V{1.0f, 0.10f, 0.05f} * (lum(probeMean) * (120 * std::exp(-ang * ang / (0.0022f * 0.0022f)) + 0.25f * std::exp(-ang / 0.012f)));
+  if (!hit || w > nd - 0.4f) c = c + V{1.0f, 0.10f, 0.05f} * (unit * (1.6f * std::exp(-ang * ang / (0.0022f * 0.0022f)) + 0.006f * std::exp(-ang / 0.012f)));
+  if (strobeNow > 0 && (!hit || w > nd - 0.6f)) c = c + V{0.93f, 0.96f, 1.0f} * (unit * strobeNow * (14.f * std::exp(-ang * ang / (0.0030f * 0.0030f)) + 0.05f * std::exp(-ang / 0.02f) + 0.006f * std::exp(-ang / 0.12f)));
+  if (!hit) {
+    float cu = rd.x / rd.z * 260, cv = rd.y / rd.z * 260;
+    int iu = (int)std::floor(cu), iv = (int)std::floor(cv);
+    float hs = hash1(iu * 7919 + iv, 21);
+    if (hs > 0.86f && skyT > 0.02f) {
+      float du = cu - iu - 0.5f - 0.3f * hash1(iu * 7919 + iv, 22), dv = cv - iv - 0.5f - 0.3f * hash1(iu * 7919 + iv, 23);
+      c = c + V{0.9f, 0.95f, 1} * (unit * skyT * 0.10f * std::pow((hs - 0.86f) / 0.14f, 5.f) * std::exp(-(du * du + dv * dv) / 0.03f));
+    }
+    c = c + V{0.55f, 0.70f, 1.0f} * (unit * skyT * 0.0009f);
+  }
+  float bx = (g.x - 0.03f) / 0.075f, by = (g.y + 0.075f) / 0.10f, jump = std::exp(-(bx * bx + by * by));
+  float knit = 0.75f + 0.25f * std::sin(g.x * 900 + 3 * std::sin(g.y * 420));
+  add = add + V{1.0f, 0.66f, 0.44f} * (unit * (0.0007f + 0.0050f * jump * knit * smooth(-0.205f, -0.275f, ro.z)));
   return c * mul + add;
 }
 
@@ -710,12 +797,8 @@ static void blur(std::vector<V>& im, int w, int h, float s) {
     }
 }
 
-static std::vector<uint8_t> phone(std::vector<V> im, int w, int h, float key, float noise, uint64_t seed) {
-  float sc = w / 1080.f;
-  std::vector<float> ls;
-  for (size_t i = 0; i < im.size(); i += 7) ls.push_back(lum(im[i]));
-  std::nth_element(ls.begin(), ls.begin() + ls.size() * 97 / 100, ls.end());
-  float ex = key / std::max(ls[ls.size() * 97 / 100], 1e-12f);
+static std::vector<uint8_t> phone(std::vector<V> im, int w, int h, float ex, float noise, uint64_t seed) {
+  float sc = w / 1080.f, readNoise = 0.0012f;
   for (auto& c : im) c = c * ex;
   const int q = 4;
   int bw = (w + q - 1) / q, bh = (h + q - 1) / q;
@@ -764,7 +847,7 @@ static std::vector<uint8_t> phone(std::vector<V> im, int w, int h, float key, fl
 #pragma omp parallel for
   for (size_t i = 0; i < o.size(); i++) {
     V c = o[i];
-    float L = lum(c), s = noise * std::sqrt(0.0012f + 0.09f * L);
+    float L = lum(c), s = noise * std::sqrt(readNoise + 0.09f * L);
     c = c + nz[i] * (s * 1.6f) + V{nc[i].x * 1.0f, nc[i].y * 0.6f, nc[i].z * 1.3f} * (s * 2.4f);
     float hi = smooth(0.8f, 3.0f, L);
     c = c * (1 - hi * 0.8f) + V{L, L, L} * (hi * 0.8f);
@@ -784,42 +867,53 @@ static std::vector<uint8_t> phone(std::vector<V> im, int w, int h, float key, fl
 
 int main(int argc, char** argv) {
   auto arg = [&](int i, const char* d) { return std::string(argc > i ? argv[i] : d); };
-  int w = std::stoi(arg(1, "540")), h = w * 16 / 9, spp = std::stoi(arg(2, "8"));
-  std::string name = arg(3, "still.png");
-  power = {std::stof(arg(4, "1")), std::stof(arg(5, "0.5")), std::stof(arg(6, "0.3")), std::stof(arg(7, "0.3")), std::stof(arg(8, "0"))};
-  float key = std::stof(arg(9, "1.1"));
+  int w = std::stoi(arg(1, "360")), h = w * 16 / 9, spp = std::stoi(arg(2, "5")), from = std::stoi(arg(3, "0")), to = std::stoi(arg(4, "420")), skip = std::stoi(arg(5, "1"));
+  h += h & 1;
   auto T0 = std::chrono::steady_clock::now();
-  auto lap = [&](const char* s) { printf("%s %.1fs\n", s, std::chrono::duration<float>(std::chrono::steady_clock::now() - T0).count()); fflush(stdout); };
+  auto lap = [&](const std::string& s) { printf("%s %.1fs\n", s.c_str(), std::chrono::duration<float>(std::chrono::steady_clock::now() - T0).count()); fflush(stdout); };
   buildNoise();
   buildCloud();
-  lap("cloud");
   buildSources();
   solveLight();
-  lap("light");
   buildPane();
-  buildProbe(planePos);
-  lap("probe");
-  V f = norm({std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)});
-  V rt = norm(cross({0, 1, 0}, f)), up = cross(f, rt);
-  V rx = rt * std::cos(roll) + up * std::sin(roll), uy = up * std::cos(roll) - rt * std::sin(roll);
-  float th = std::tan(hfov / 2);
-  std::vector<V> im((size_t)w * h);
+  buildBasis({0, 0, 0});
+  unit = meter({2.5f, 0.12f, 0.45f, 0.25f, 0.10f});
+  buildGain();
+  lap("ready");
+  const float readout = 0.55f / FPS;
+  for (int fr = from; fr < to; fr += skip) {
+    float T = fr / (float)FPS, ex = gain[fr] * 1.15f, shutter = mix(0.42f, 0.92f, smooth(1.0f, 5.0f, gain[fr])) / FPS;
+    Cam mid = cameraAt(T);
+    planePos = {mid.plane, 0, 0};
+    YB = 0.0022f + mid.wingBend;
+    buildBasis(planePos);
+    std::vector<V> im((size_t)w * h);
 #pragma omp parallel for schedule(dynamic, 2)
-  for (int y = 0; y < h; y++)
-    for (int x = 0; x < w; x++) {
-      V c = {0, 0, 0};
-      Rng r(((uint64_t)y * w + x) * 7919 + 13);
-      for (int s = 0; s < spp; s++) {
-        float px = ((x + 0.5f + 0.5f * r.g()) / w * 2 - 1) * th, py = (1 - (y + 0.5f + 0.5f * r.g()) / h * 2) * th * h / w;
-        V d = norm(f + rx * px + uy * py);
-        float a = 2 * PI * r.f(), q = lensR * std::sqrt(r.f());
-        V of = rx * (q * std::cos(a)) + uy * (q * std::sin(a));
-        V v = trace(camPos + of, norm(d * focus - of), r);
-        if (std::isfinite(v.x + v.y + v.z)) c = c + v;
+    for (int y = 0; y < h; y++) {
+      float row = T + readout * y / h;
+      setLight(row, shutter);
+      for (int x = 0; x < w; x++) {
+        V c = {0, 0, 0};
+        Rng r((((uint64_t)fr * h + y) * w + x) * 7919 + 13);
+        for (int s = 0; s < spp; s++) {
+          Cam k = cameraAt(row + shutter * (s + r.f()) / spp);
+          V f = norm({std::sin(k.yaw) * std::cos(k.pitch), std::sin(k.pitch), std::cos(k.yaw) * std::cos(k.pitch)});
+          V rt = norm(cross({0, 1, 0}, f)), up = cross(f, rt);
+          V rx = rt * std::cos(k.roll) + up * std::sin(k.roll), uy = up * std::cos(k.roll) - rt * std::sin(k.roll);
+          float th = std::tan(k.hfov / 2);
+          float px = ((x + 0.5f + 0.5f * r.g()) / w * 2 - 1) * th, py = (1 - (y + 0.5f + 0.5f * r.g()) / h * 2) * th * h / w;
+          V d = f + rx * px + uy * py;
+          float a = 2 * PI * r.f(), q = lensR * std::sqrt(r.f());
+          V of = rx * (q * std::cos(a)) + uy * (q * std::sin(a));
+          V v = trace(V{k.x, k.y, k.z} + of, norm(d - of * k.diopter), r);
+          if (std::isfinite(v.x + v.y + v.z)) c = c + v;
+        }
+        im[(size_t)y * w + x] = c * (1.f / (spp * unit));
       }
-      im[(size_t)y * w + x] = c * (1.f / spp);
     }
-  lap("frame");
-  writePng(name, phone(im, w, h, key, 0.085f, 99), w, h);
-  lap("done");
+    char name[64];
+    snprintf(name, sizeof name, "f%04d.png", fr);
+    writePng(name, phone(im, w, h, ex, 0.085f * std::pow(std::max(gain[fr], 0.8f), 0.55f), 99 + fr), w, h);
+    lap(name);
+  }
 }
