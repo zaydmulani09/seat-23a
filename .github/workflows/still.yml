@@ -7,12 +7,12 @@ jobs:
     strategy:
       matrix:
         include:
-          - { n: a, p: "1.6 0.25 0.25 0.35 0.5 1.0" }
-          - { n: b, p: "2.2 0.9 0.2 0.3 0 1.0" }
-          - { n: c, p: "2.5 0.05 0.5 0.25 0.12 1.2" }
+          - { n: full, r: "1080 9", p: "2.5 0.12 0.45 0.25 0.10 1.15" }
+          - { n: b, r: "720 9", p: "2.6 0.5 0.2 0.25 0.03 1.1" }
+          - { n: dim, r: "720 9", p: "0.35 0.02 1.0 0.03 0 0.6" }
     steps:
       - uses: actions/checkout@v5
       - run: g++ -O3 -march=x86-64-v3 -ffast-math -fno-finite-math-only -fopenmp render.cpp -o render
-      - run: ./render 720 12 still-${{ matrix.n }}.png ${{ matrix.p }}
+      - run: ./render ${{ matrix.r }} still-${{ matrix.n }}.png ${{ matrix.p }}
       - uses: actions/upload-artifact@v5
         with: { name: "still-${{ matrix.n }}", path: "*.png", retention-days: 3 }

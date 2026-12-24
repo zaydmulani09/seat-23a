@@ -372,7 +372,7 @@ static std::vector<V> probe;
 static V probeMean, probeDir;
 
 static V probeAt(V d) {
-  if (d.z < 0) return probeAt(norm({d.x, d.y, -d.z + 0.02f})) * 0.12f;
+  if (d.z < 0) return probeAt(norm({d.x, d.y, -d.z + 0.02f})) * 0.20f;
   float x = clampf((d.x / (1 + d.z) * 0.5f + 0.5f) * PN - 0.5f, 0, PN - 1.001f), y = clampf((d.y / (1 + d.z) * 0.5f + 0.5f) * PN - 0.5f, 0, PN - 1.001f);
   int i = (int)x, j = (int)y;
   x -= i; y -= j;
@@ -424,7 +424,7 @@ static WingP wing(V p) {
     n = (p.y - (Y0 + YA * p.z + YB * p.z * p.z)) / std::sqrt(1 + m * m);
     s = p.z;
   } else { n = 9; s = ZW; }
-  if (p.z > ZW - 0.6f) {
+  if (p.z > ZW - 3.4f) {
     float a = std::atan2(p.z - cz, cy - p.y);
     if (a > th0 && a < TH1) {
       float m = RA - std::hypot(p.z - cz, p.y - cy);
@@ -444,9 +444,9 @@ static WingP wing(V p) {
   static const float fs[3] = {4.1f, 7.7f, 11.4f};
   for (float f : fs) {
     float sc = 1 - (f - 4) * 0.045f;
-    V c = {teAt(f) + 0.35f * sc, Y0 + YA * f + YB * f * f - 0.20f * sc, f};
-    V q = {(p.x - c.x) / (1.35f * sc), (p.y - c.y) / (0.19f * sc), (p.z - c.z) / (0.17f * sc)};
-    float e = (len(q) - 1) * 0.17f * sc * 0.9f;
+    V c = {teAt(f) + 0.52f * sc, Y0 + YA * f + YB * f * f - 0.15f * sc, f};
+    V q = {(p.x - c.x) / (1.08f * sc), (p.y - c.y) / (0.135f * sc), (p.z - c.z) / (0.12f * sc)};
+    float e = (len(q) - 1) * 0.12f * sc * 0.9f;
     if (e < w.d) w = {e, f, 0.5f, 0, 1};
   }
   return w;
@@ -543,7 +543,7 @@ static V shadeWall(V p, Rng& r) {
     }
   }
   float dirt = 0.85f + 0.3f * tableAt(value, {p.x * 3, p.y * 3, 0.2f});
-  float amb = 0.030f + 0.016f * clampf(p.y * 3 + 0.5f, 0, 1);
+  float amb = 0.050f + 0.020f * clampf(p.y * 3 + 0.5f, 0, 1);
   c = c + probeMean * amb + V{0.0016f, 0.0011f, 0.0007f} * (lum(probeMean) * 3);
   return c * V{0.60f, 0.585f, 0.55f} * dirt;
 }
@@ -555,7 +555,7 @@ static V shadeWing(V p, V rd, WingP w, Rng& r) {
   float alb = 0.27f + 0.08f * a1 - 0.13f * smooth(0.55f, 0.9f, a2) + 0.03f * a3, rough = 0.20f + 0.16f * a2 + 0.06f * a3, gap = 0;
   if (w.part == 0) {
     float ch = leAt(w.s) - teAt(w.s), x = w.u * ch;
-    auto line = [&](float d, float wd) { return smooth(wd, wd * 0.35f, std::fabs(d)); };
+    auto line = [&](float d, float wd) { return smooth(wd * 1.9f, wd * 0.6f, std::fabs(d)); };
     float cell = std::floor(w.s / 0.93f), f = w.s - (cell + 0.5f) * 0.93f;
     if (w.s < ZW) {
       gap = std::max(gap, 0.55f * line(f, 0.005f) * (w.u < 0.66f));
@@ -567,12 +567,12 @@ static V shadeWing(V p, V rd, WingP w, Rng& r) {
       float sp = std::fmod(w.s, 1.86f) - 0.93f;
       if (w.u > 0.565f && w.u < 0.70f && w.s < 11) gap = std::max(gap, 0.8f * line(sp, 0.009f));
       if (w.u > 0.70f) for (float q : {5.9f, 12.1f, 14.9f}) gap = std::max(gap, 0.95f * line(w.s - q, 0.014f));
-      alb *= 0.93f + 0.14f * std::fmod(std::fabs(std::sin(cell * 91.7f + std::floor(w.u * 4.2f) * 37.1f)) * 43.7f, 1.f);
+      alb *= 0.80f + 0.36f * std::fmod(std::fabs(std::sin(cell * 91.7f + std::floor(w.u * 4.2f) * 37.1f)) * 43.7f, 1.f);
       if (w.u < 0.10f) { alb = 0.62f; rough = 0.12f; }
       float stain = smooth(0.62f, 0.9f, tableAt(value, {p.x * 0.02f, p.z * 0.55f, 0.35f})) * smooth(0.68f, 0.85f, w.u);
       alb *= 1 - 0.45f * stain;
     } else alb = 0.55f + 0.05f * a1;
-    n = norm(n + V{tableAt(value, {p.x * 0.22f, p.z * 0.22f, 0.5f}) - 0.5f, 0, tableAt(value, {p.x * 0.22f + .3f, p.z * 0.22f, 0.8f}) - 0.5f} * 0.035f);
+    n = norm(n + V{tableAt(value, {p.x * 0.22f, p.z * 0.22f, 0.5f}) - 0.5f, 0, tableAt(value, {p.x * 0.22f + .3f, p.z * 0.22f, 0.8f}) - 0.5f} * 0.06f);
   }
   alb *= 1 - gap;
   V c = {0, 0, 0};
@@ -624,7 +624,7 @@ static V trace(V ro, V rd, Rng& r) {
     float c2 = (vx * vx - vy * vy) / vl, s2 = 2 * vx * vy / vl;
     float al = q[0] > 1e-5f ? (q[1] * c2 + q[2] * s2) / q[0] : 0;
     float an = std::pow(clampf(0.5f - 0.5f * al, 0, 1), 9.f) + 0.03f;
-    add = probeMean * (q[0] * an * 0.85f + q[3] * 0.42f + 0.02f);
+    add = probeMean * (q[0] * an * 3.2f + q[3] * 0.62f + 0.018f);
     mul *= clampf(1 - 0.35f * q[3], 0.3f, 1);
     float hr = std::hypot(g.x, g.y + 0.128f);
     if (hr < 0.0016f) return probeMean * 0.02f;
@@ -764,7 +764,7 @@ static std::vector<uint8_t> phone(std::vector<V> im, int w, int h, float key, fl
 #pragma omp parallel for
   for (size_t i = 0; i < o.size(); i++) {
     V c = o[i];
-    float L = lum(c), s = noise * std::sqrt(0.004f + 0.10f * L);
+    float L = lum(c), s = noise * std::sqrt(0.0012f + 0.09f * L);
     c = c + nz[i] * (s * 1.6f) + V{nc[i].x * 1.0f, nc[i].y * 0.6f, nc[i].z * 1.3f} * (s * 2.4f);
     float hi = smooth(0.8f, 3.0f, L);
     c = c * (1 - hi * 0.8f) + V{L, L, L} * (hi * 0.8f);
@@ -820,6 +820,6 @@ int main(int argc, char** argv) {
       im[(size_t)y * w + x] = c * (1.f / spp);
     }
   lap("frame");
-  writePng(name, phone(im, w, h, key, 0.11f, 99), w, h);
+  writePng(name, phone(im, w, h, key, 0.085f, 99), w, h);
   lap("done");
 }
