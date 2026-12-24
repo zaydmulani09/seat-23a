@@ -336,7 +336,11 @@ static Sky marchSky(V ro, V rd, Rng& r, bool fine) {
       inside++;
       V src = phiColor(p);
       float mt = (density(p + MOON * 0.05f, fine) * 0.05f + density(p + MOON * 0.16f, false) * 0.13f + density(p + MOON * 0.45f, false) * 0.32f) * SIG;
-      V amb = V{0.60f, 0.76f, 1.0f} * (unit * (0.0125f * (0.72f * std::exp(-0.42f * mt) + 0.28f * std::exp(-0.09f * mt)) + 0.0011f) * smooth(-9.0f, 0.5f, p.y));
+      float c0 = cloudDist(p, false), ge = 0.07f;
+      V nn = norm({cloudDist(p + V{ge, 0, 0}, false) - c0, cloudDist(p + V{0, ge, 0}, false) - c0, cloudDist(p + V{0, 0, ge}, false) - c0});
+      float wrap = clampf((dot(nn, MOON) + 0.35f) / 1.35f, 0, 1), skyward = 0.5f + 0.5f * nn.y;
+      float moonIn = 0.0135f * (0.10f + 0.90f * wrap) * (0.50f * std::exp(-0.30f * mt) + 0.34f * std::exp(-0.07f * mt) + 0.16f * std::exp(-0.012f * mt));
+      V amb = (V{0.62f, 0.77f, 1.0f} * moonIn + V{0.50f, 0.68f, 1.0f} * (0.0006f + 0.0024f * skyward)) * (unit * smooth(-9.0f, 0.5f, p.y));
       bool lit = lum(src) > unit * 0.0015f;
       float e = 0.12f;
       V g = {0, 0, 0};
@@ -645,8 +649,8 @@ static V shadeWall(V p, Rng& r) {
   V lamp = norm({0.45f, 0.55f, -0.70f});
   float key = std::max(0.f, dot(n, lamp)), rim = std::pow(std::max(0.f, dot(n, norm({-0.50f, -0.60f, -0.62f}))), 2.f);
   float fall = 0.45f + 0.75f * clampf(0.5f + p.x * 2.2f + p.y * 1.6f, 0, 1);
-  c = c + probeMean * (0.060f + 0.030f * clampf(p.y * 3 + 0.5f, 0, 1)) * (0.35f + 0.65f * std::max(0.f, -n.z));
-  c = c + V{1.0f, 0.70f, 0.45f} * (unit * fall * (0.0009f + 0.0075f * key)) + V{0.55f, 0.72f, 1.0f} * (unit * 0.0022f * rim);
+  c = c + probeMean * (0.095f + 0.040f * clampf(p.y * 3 + 0.5f, 0, 1)) * (0.35f + 0.65f * std::max(0.f, -n.z));
+  c = c + V{1.0f, 0.70f, 0.45f} * (unit * fall * (0.0024f + 0.0125f * key)) + V{0.55f, 0.72f, 1.0f} * (unit * 0.0040f * rim);
   dirt *= grain * groove;
   return c * V{0.60f, 0.585f, 0.55f} * dirt;
 }
@@ -681,11 +685,11 @@ static V shadeWing(V p, V rd, WingP w, Rng& r) {
         }
         if (w.u > 0.17f && w.u < 0.41f) rivet = std::max(rivet, 0.7f * dots(f - 0.31f, px) + 0.7f * dots(f + 0.31f, px));
       }
-      alb *= 1 - 0.42f * rivet;
+      alb *= 1 - 0.70f * rivet;
       float run = tableAt(value, {0.13f, w.s * 1.35f, 0.41f}) * 0.6f + tableAt(value, {0.77f, w.s * 4.1f, 0.13f}) * 0.4f;
       float behind = std::max(std::exp(-std::max(w.u - 0.16f, 0.f) * 9) * (w.u > 0.16f), std::max(std::exp(-std::max(w.u - 0.565f, 0.f) * 11) * (w.u > 0.565f), std::exp(-std::max(w.u - 0.70f, 0.f) * 6) * (w.u > 0.70f)));
       float grime = smooth(0.50f, 0.78f, run) * behind;
-      alb *= 1 - 0.55f * grime;
+      alb *= 1 - 0.66f * grime;
       rough += 0.16f * grime;
       float scuff = smooth(0.66f, 0.80f, tableAt(value, {p.x * 0.31f, p.z * 0.31f, 0.27f}));
       alb *= 1 + 0.22f * scuff;
@@ -947,7 +951,7 @@ int main(int argc, char** argv) {
   lap("ready");
   const float readout = 0.55f / FPS;
   for (int fr = from; fr < to; fr += skip) {
-    float T = fr / (float)FPS, ex = gain[fr] * 0.86f, shutter = mix(0.42f, 0.92f, smooth(1.0f, 5.0f, gain[fr])) / FPS;
+    float T = fr / (float)FPS, ex = gain[fr] * 0.77f, shutter = mix(0.42f, 0.92f, smooth(1.0f, 5.0f, gain[fr])) / FPS;
     Cam mid = cameraAt(T);
     planePos = {mid.plane, 0, 0};
     YB = 0.0022f + mid.wingBend;
