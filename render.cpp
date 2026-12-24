@@ -216,6 +216,7 @@ struct Source { std::vector<V> path; float outside; V tint; };
 static std::array<Source, NS> sources;
 static thread_local std::array<float, NS> power;
 static thread_local float strobeNow = 0;
+static thread_local float blurNow = 0;
 static float unit = 1;
 static const int DX = 120, DY = 60, DZ = 90;
 static std::vector<F4> phi;
@@ -335,7 +336,7 @@ static Sky marchSky(V ro, V rd, Rng& r, bool fine) {
       V src = phiColor(p);
       float up = density(p + V{-0.05f, 0.16f, -0.05f}, false);
       V amb = V{0.62f, 0.76f, 1.0f} * (unit * 0.0050f * (0.22f + 0.70f * (1 - up)) * smooth(-7.5f, 1.5f, p.y));
-      bool lit = lum(src) > unit * 0.0004f;
+      bool lit = lum(src) > unit * 0.0015f;
       float e = 0.12f;
       V g = {0, 0, 0};
       if (lit) g = {phiSum(p + V{e, 0, 0}) - phiSum(p - V{e, 0, 0}), phiSum(p + V{0, e, 0}) - phiSum(p - V{0, e, 0}), phiSum(p + V{0, 0, e}) - phiSum(p - V{0, 0, e})};
@@ -719,8 +720,9 @@ static V trace(V ro, V rd, Rng& r) {
   V to = nav - ro;
   float nd = len(to), ca = dot(to * (1 / nd), rd);
   float ang = std::sqrt(std::max(0.f, 2 * (1 - ca)));
-  if (!hit || w > nd - 0.4f) c = c + V{1.0f, 0.10f, 0.05f} * (unit * (1.6f * std::exp(-ang * ang / (0.0022f * 0.0022f)) + 0.006f * std::exp(-ang / 0.012f)));
-  if (strobeNow > 0 && (!hit || w > nd - 0.6f)) c = c + V{0.93f, 0.96f, 1.0f} * (unit * strobeNow * (14.f * std::exp(-ang * ang / (0.0030f * 0.0030f)) + 0.09f * std::exp(-ang / 0.02f) + 0.011f * std::exp(-ang / 0.12f)));
+  float nb = 4.84e-6f + 0.5f * blurNow * blurNow, sb = 9e-6f + 0.5f * blurNow * blurNow;
+  if (!hit || w > nd - 0.4f) c = c + V{1.0f, 0.10f, 0.05f} * (unit * (1.6f * 4.84e-6f / nb * std::exp(-ang * ang / nb) + 0.006f * std::exp(-ang / 0.012f)));
+  if (strobeNow > 0 && (!hit || w > nd - 0.6f)) c = c + V{0.93f, 0.96f, 1.0f} * (unit * strobeNow * (14.f * 9e-6f / sb * std::exp(-ang * ang / sb) + 0.09f * std::exp(-ang / 0.02f) + 0.011f * std::exp(-ang / 0.12f)));
   if (!hit) {
     float cu = rd.x / rd.z * 260, cv = rd.y / rd.z * 260;
     int iu = (int)std::floor(cu), iv = (int)std::floor(cv);
@@ -882,7 +884,7 @@ int main(int argc, char** argv) {
   lap("ready");
   const float readout = 0.55f / FPS;
   for (int fr = from; fr < to; fr += skip) {
-    float T = fr / (float)FPS, ex = gain[fr] * 0.98f, shutter = mix(0.42f, 0.92f, smooth(1.0f, 5.0f, gain[fr])) / FPS;
+    float T = fr / (float)FPS, ex = gain[fr] * 0.86f, shutter = mix(0.42f, 0.92f, smooth(1.0f, 5.0f, gain[fr])) / FPS;
     Cam mid = cameraAt(T);
     planePos = {mid.plane, 0, 0};
     YB = 0.0022f + mid.wingBend;
@@ -895,6 +897,7 @@ int main(int argc, char** argv) {
       for (int x = 0; x < w; x++) {
         V c = {0, 0, 0};
         Rng r((((uint64_t)fr * h + y) * w + x) * 7919 + 13);
+        float turn = 2 * PI * r.f();
         for (int s = 0; s < spp; s++) {
           Cam k = cameraAt(row + shutter * (s + r.f()) / spp);
           V f = norm({std::sin(k.yaw) * std::cos(k.pitch), std::sin(k.pitch), std::cos(k.yaw) * std::cos(k.pitch)});
@@ -903,7 +906,8 @@ int main(int argc, char** argv) {
           float th = std::tan(k.hfov / 2);
           float px = ((x + 0.5f + 0.5f * r.g()) / w * 2 - 1) * th, py = (1 - (y + 0.5f + 0.5f * r.g()) / h * 2) * th * h / w;
           V d = f + rx * px + uy * py;
-          float a = 2 * PI * r.f(), q = lensR * std::sqrt(r.f());
+          float a = turn + 2.3999632f * s, q = lensR * std::sqrt((s + r.f()) / spp);
+          blurNow = lensR * k.diopter;
           V of = rx * (q * std::cos(a)) + uy * (q * std::sin(a));
           V v = trace(V{k.x, k.y, k.z} + of, norm(d - of * k.diopter), r);
           if (std::isfinite(v.x + v.y + v.z)) c = c + v;

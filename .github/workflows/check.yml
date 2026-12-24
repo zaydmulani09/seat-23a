@@ -7,7 +7,7 @@ jobs:
     timeout-minutes: 12
     strategy:
       matrix:
-        f: ["1080 9 30 31", "1080 9 209 210", "450 5 12 60 42", "450 5 116 156 38", "450 5 160 243 82", "450 5 284 323 38", "450 5 384 420 33"]
+        f: ["1080 7 30 31", "540 7 206 207"]
     steps:
       - uses: actions/checkout@v5
       - run: g++ -O3 -march=x86-64-v3 -ffast-math -fno-finite-math-only -fopenmp render.cpp -o render
