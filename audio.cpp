@@ -67,7 +67,7 @@ int main(int argc, char** argv) {
     bell(2.95f, 587.3f, 0.055f);
     bell(3.38f, 466.2f, 0.055f);
 
-    float handle = 0.05f + 0.5f * std::exp(-std::pow((t - 4.95f) / 0.28f, 2.f)) + 0.9f * std::exp(-std::pow((t - 7.62f) / 0.17f, 2.f)) + 0.45f * std::exp(-std::pow((t - 11.2f) / 0.35f, 2.f)) + 1.8f * ease(DROP - 0.1f, DROP + 0.3f, t);
+    float handle = 0.05f + 0.5f * std::exp(-std::pow((t - 3.45f) / 0.28f, 2.f)) + 0.9f * std::exp(-std::pow((t - 5.32f) / 0.17f, 2.f)) + 0.45f * std::exp(-std::pow((t - 11.2f) / 0.35f, 2.f)) + 1.8f * ease(DROP - 0.1f, DROP + 0.3f, t);
     float hn = h(), cloth = (rub1(hn) - rub2(hn)) * handle * (0.55f + 0.45f * wander(t, 23, 80)) * 0.55f;
 
     float bump = 0, click = 0;

@@ -7,11 +7,11 @@ jobs:
     timeout-minutes: 12
     strategy:
       matrix:
-        f: ["10 80 35", "134 180 40", "218 235 3", "245 290 34", "362 420 21"]
+        f: ["1080 9 30 31", "1080 9 209 210", "450 5 12 60 42", "450 5 116 156 38", "450 5 160 243 82", "450 5 284 323 38", "450 5 384 420 33"]
     steps:
       - uses: actions/checkout@v5
       - run: g++ -O3 -march=x86-64-v3 -ffast-math -fno-finite-math-only -fopenmp render.cpp -o render
-      - run: ./render 450 5 ${{ matrix.f }}
+      - run: ./render ${{ matrix.f }}
       - uses: actions/upload-artifact@v5
         with: { name: "check-${{ strategy.job-index }}", path: "f*.png", retention-days: 3 }
   sound:
