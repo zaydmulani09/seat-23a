@@ -1,0 +1,18 @@
+name: still
+on: push
+jobs:
+  still:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        include:
+          - { n: a, p: "1 0.5 0.3 0.3 0" }
+          - { n: b, p: "0.3 1 0.2 0.2 0" }
+          - { n: c, p: "0.6 0.1 0.2 0.5 1" }
+    steps:
+      - uses: actions/checkout@v5
+      - run: g++ -O3 -march=x86-64-v3 -ffast-math -fno-finite-math-only -fopenmp render.cpp -o render
+      - run: ./render 540 6 still-${{ matrix.n }}.png ${{ matrix.p }}
+      - uses: actions/upload-artifact@v5
+        with: { name: "still-${{ matrix.n }}", path: "*.png", retention-days: 3 }
