@@ -1,0 +1,15 @@
+name: probe
+on: push
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        n: [1, 2, 3]
+    steps:
+      - run: |
+          nproc
+          free -g | head -2
+          lscpu | grep -E 'Model name|avx2|avx512f' | cut -c1-90
+          g++ --version | head -1
+          which ffmpeg || echo "no ffmpeg"
