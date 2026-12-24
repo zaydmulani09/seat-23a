@@ -232,11 +232,11 @@ static void buildSources() {
     }
     sources[id] = s;
   };
-  chan(0, {0.2f, -0.6f, 10.4f}, {1.7f, 1.5f, 10.5f}, 0.09f, 0, {0.70f, 0.79f, 1.0f});
-  chan(1, {4.3f, -2.0f, 8.9f}, {4.5f, 0.5f, 9.9f}, 0.10f, 1, {0.74f, 0.80f, 1.0f});
-  chan(2, {-3.2f, -3.2f, 11.4f}, {-1.7f, -1.7f, 10.6f}, 0.10f, 0, {0.72f, 0.74f, 1.0f});
-  chan(3, {2.0f, 2.7f, 12.0f}, {8.0f, 2.9f, 13.2f}, 0.10f, 0, {0.78f, 0.80f, 1.0f});
-  chan(4, {-2.6f, 0.6f, 8.2f}, {-3.4f, -1.8f, 9.4f}, 0.10f, 1, {0.76f, 0.80f, 1.0f});
+  chan(0, {0.2f, -0.6f, 10.4f}, {1.7f, 1.5f, 10.5f}, 0.09f, 0, {0.52f, 0.63f, 1.0f});
+  chan(1, {4.3f, -2.0f, 8.9f}, {4.5f, 0.5f, 9.9f}, 0.10f, 1, {0.62f, 0.70f, 1.0f});
+  chan(2, {-3.2f, -3.2f, 11.4f}, {-1.7f, -1.7f, 10.6f}, 0.10f, 0, {0.60f, 0.58f, 1.0f});
+  chan(3, {2.0f, 2.7f, 12.0f}, {8.0f, 2.9f, 13.2f}, 0.10f, 0, {0.66f, 0.66f, 1.0f});
+  chan(4, {-2.6f, 0.6f, 8.2f}, {-3.4f, -1.8f, 9.4f}, 0.10f, 1, {0.64f, 0.70f, 1.0f});
 }
 
 static void solveLight() {
@@ -453,8 +453,8 @@ static WingP wing(V p) {
 }
 
 struct Film { int w, h, spp; };
-static V camPos = {-0.012f, 0.014f, -0.30f};
-static float yaw = 0.15f, pitch = -0.02f, roll = 0.045f, lensR = 0.0017f, hfov = 0.92f, focus = 1e6f;
+static V camPos = {-0.038f, 0.006f, -0.222f};
+static float yaw = 0.15f, pitch = -0.02f, roll = 0.035f, lensR = 0.0017f, hfov = 0.92f, focus = 1e6f;
 static V planePos = {0, 0, 0};
 
 static const int SW = 1500, SH = 2100;
@@ -543,7 +543,7 @@ static V shadeWall(V p, Rng& r) {
     }
   }
   float dirt = 0.85f + 0.3f * tableAt(value, {p.x * 3, p.y * 3, 0.2f});
-  float amb = 0.016f + 0.010f * clampf(p.y * 3 + 0.5f, 0, 1);
+  float amb = 0.030f + 0.016f * clampf(p.y * 3 + 0.5f, 0, 1);
   c = c + probeMean * amb + V{0.0016f, 0.0011f, 0.0007f} * (lum(probeMean) * 3);
   return c * V{0.60f, 0.585f, 0.55f} * dirt;
 }
@@ -552,7 +552,7 @@ static V shadeWing(V p, V rd, WingP w, Rng& r) {
   float e = 0.004f;
   V n = norm({wing(p + V{e, 0, 0}).d - wing(p - V{e, 0, 0}).d, wing(p + V{0, e, 0}).d - wing(p - V{0, e, 0}).d, wing(p + V{0, 0, e}).d - wing(p - V{0, 0, e}).d});
   float a1 = tableAt(value, {p.x * 0.06f, p.z * 0.06f, 0.2f}), a2 = tableAt(value, {p.x * 0.05f, p.z * 0.9f, 0.6f}), a3 = tableAt(value, {p.x * 0.7f, p.z * 0.7f, 0.9f});
-  float alb = 0.40f + 0.10f * a1 - 0.13f * smooth(0.55f, 0.9f, a2) + 0.03f * a3, rough = 0.20f + 0.16f * a2 + 0.06f * a3, gap = 0;
+  float alb = 0.27f + 0.08f * a1 - 0.13f * smooth(0.55f, 0.9f, a2) + 0.03f * a3, rough = 0.20f + 0.16f * a2 + 0.06f * a3, gap = 0;
   if (w.part == 0) {
     float ch = leAt(w.s) - teAt(w.s), x = w.u * ch;
     auto line = [&](float d, float wd) { return smooth(wd, wd * 0.35f, std::fabs(d)); };
@@ -768,7 +768,7 @@ static std::vector<uint8_t> phone(std::vector<V> im, int w, int h, float key, fl
     c = c + nz[i] * (s * 1.6f) + V{nc[i].x * 1.0f, nc[i].y * 0.6f, nc[i].z * 1.3f} * (s * 2.4f);
     float hi = smooth(0.8f, 3.0f, L);
     c = c * (1 - hi * 0.8f) + V{L, L, L} * (hi * 0.8f);
-    c = V{L, L, L} * 0.06f + c * 0.94f;
+    
     d[i] = {tone(c.x), tone(c.y), tone(c.z)};
   }
   auto soft = d;
@@ -820,6 +820,6 @@ int main(int argc, char** argv) {
       im[(size_t)y * w + x] = c * (1.f / spp);
     }
   lap("frame");
-  writePng(name, phone(im, w, h, key, 0.55f, 99), w, h);
+  writePng(name, phone(im, w, h, key, 0.11f, 99), w, h);
   lap("done");
 }
